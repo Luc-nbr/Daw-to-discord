@@ -1,28 +1,35 @@
 # DAW to Discord
 
-Een desktop-app (Tauri 2 + Rust) die het geluid van je DAW live en in stereo in een
-Discord-voicekanaal zet, via je eigen bot.
+Zet de masterfeed van je DAW live en in stereo in een Discord-voicekanaal.
+
+Het bestaat uit twee delen:
+
+- **De VST3-plugin _DAW to Discord_** zet je als laatste effect op je masterbus. Hij
+  verandert niets aan je geluid en voegt **0 samples latency** toe. Een kopie van de
+  masterfeed gaat via gedeeld geheugen naar de app.
+- **De app** (Tauri 2 + Rust) stuurt die feed via je eigen Discord-bot naar een
+  voicekanaal.
+
+```
+DAW ─► masterbus ─► [DAW to Discord-plugin] ─► je speakers   (ongewijzigd, 0 latency)
+                              │
+                              └─ gedeeld geheugen ─► app ─► bot ─► voicekanaal
+```
 
 Waarom een bot en niet gewoon je microfoon? Discord haalt je microfoon door
 ruisonderdrukking, echo-onderdrukking en automatische volumeregeling. Voor spraak is
 dat handig, maar muziek gaat er kapot van. Een bot stuurt het signaal ongefilterd en
 in stereo door, met de bitrate die het kanaal toestaat.
 
-```
-DAW ──► virtuele kabel / loopback ──► DAW to Discord ──► je bot ──► voicekanaal
-```
+## Over latency
 
-## Hoe het werkt
-
-- **Audio:** [cpal](https://github.com/RustAudio/cpal) neemt een ingang op. Op Windows
-  kun je ook direct een uitgang opnemen (WASAPI-loopback, "wat je hoort").
-- **Discord:** [serenity](https://github.com/serenity-rs/serenity) en
-  [songbird](https://github.com/serenity-rs/songbird) verzorgen de bot en de voice-
-  verbinding, inclusief de end-to-end-encryptie (DAVE) die Discord voor voice verplicht.
-- **Jitterbuffer:** de geluidskaart en Discord lopen elk op hun eigen klok. Een kleine
-  buffer (standaard 60 ms) vangt dat op. Bij een tekort stuurt de app even stilte, bij
-  een overschot gooit hij het oudste stuk weg, zodat de vertraging niet blijft oplopen.
-  Andere samplerates dan 48 kHz worden automatisch omgezet.
+- **In je DAW: 0 samples.** De plugin meldt 0 latency aan de host en geeft de audio
+  bit-voor-bit ongewijzigd door, dus je DAW hoeft niets te compenseren. Hij wacht ook
+  nooit op de app: loopt de app achter, dan overschrijft de plugin gewoon oude audio.
+  Je DAW kan er dus nooit door haperen.
+- **Naar Discord:** zoals bij elke stream over internet zit er vertraging tussen jou en
+  je luisteraars. De app voegt daar zelf alleen een kleine buffer aan toe (standaard
+  60 ms, in te stellen) om haperingen te voorkomen.
 
 ## 1. Een Discord-bot maken (eenmalig)
 
@@ -35,49 +42,41 @@ DAW ──► virtuele kabel / loopback ──► DAW to Discord ──► je bo
 5. Klik op **Nodig hem uit** en kies je server. De bot vraagt alleen de rechten
    *Kanaal bekijken*, *Verbinden* en *Spreken*.
 
-## 2. Je DAW-audio naar de app sturen
+## 2. De plugin installeren
 
-### Windows
+Kopieer de map `DAW to Discord.vst3` naar de VST3-map van je systeem:
 
-Je kunt kiezen uit twee opties:
+| Systeem | Map |
+| --- | --- |
+| Windows | `C:\Program Files\Common Files\VST3\` |
+| macOS | `~/Library/Audio/Plug-Ins/VST3/` |
+| Linux | `~/.vst3/` |
 
-- **Systeemaudio (het makkelijkst):** kies in de app onder *Systeemaudio (wat je hoort)*
-  de uitgang waar je DAW op speelt. Alles wat via die uitgang klinkt gaat dan naar
-  Discord, dus ook meldingsgeluiden van Windows.
-- **Virtuele kabel (alleen de DAW):** installeer [VB-Cable](https://vb-audio.com/Cable/),
-  zet de uitgang van je DAW op **CABLE Input** en kies in de app **CABLE Output**.
-  Wil je jezelf ook horen? Ga in Windows naar *Geluid → Opnemen → CABLE Output →
-  Eigenschappen → Luisteren* en vink *Luisteren naar dit apparaat* aan.
+Laat je DAW opnieuw naar plugins zoeken en zet **DAW to Discord** als **laatste**
+effect op je masterbus, dus na je limiter. Zo hoort Discord precies wat jij hoort.
 
-Gebruikt je DAW een **ASIO**-driver? Dan kan Windows de audio vaak niet tegelijk
-gebruiken. Mogelijke oplossingen:
+Op macOS is de plugin niet ondertekend. Heb je hem gedownload, haal dan eerst de
+quarantaine-markering weg:
 
-- de loopback-functie van je audio-interface (veel Focusrite-, MOTU- en RME-interfaces
-  hebben die); kies in de app de interface en het juiste kanaalpaar, bijvoorbeeld 3 + 4;
-- [VoiceMeeter](https://vb-audio.com/Voicemeeter/), dat ASIO en Windows-audio
-  aan elkaar koppelt;
-- in je DAW de WASAPI-driver kiezen in plaats van ASIO.
+```bash
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/DAW\ to\ Discord.vst3
+```
 
-### macOS
+De plugin heeft één parameter, **Doorsturen** (aan/uit). Staat hij uit, dan stuurt hij
+niets naar de app. Het geluid in je DAW blijft altijd hetzelfde.
 
-1. Installeer [BlackHole 2ch](https://existential.audio/blackhole/).
-2. Wil je ook zelf meeluisteren? Maak in **Audio-MIDI-configuratie** een
-   *Apparaat met meerdere uitgangen* met je koptelefoon of speakers én BlackHole.
-3. Zet de uitgang van je DAW op dat apparaat (of direct op BlackHole).
-4. Kies in de app **BlackHole 2ch**. De eerste keer vraagt macOS of de app de
-   microfoon mag gebruiken: sta dat toe, want zo heet audio-opname op macOS.
-
-### Linux
-
-Met PipeWire of PulseAudio kies je in de app de *monitor* van je uitgang. Je kunt ook
-met `pavucontrol` de opname van de app naar de gewenste monitor zetten.
+Staat de plugin in meerdere projecten of op meerdere sporen tegelijk? Dan stuurt
+alleen de eerste die speelt door. Een andere instantie neemt pas over als die eerste
+een seconde stil is.
 
 ## 3. Streamen
 
-1. Kies in de app een **server** en een **voicekanaal**.
-2. Klik op **Start streamen**. De bot komt het kanaal binnen en speelt je DAW af.
-3. Met de niveaumeter zie je of er signaal binnenkomt. Blijft hij leeg, dan klopt de
-   routing uit stap 2 nog niet.
+1. Kies in de app bij **Audiobron** de optie **Masterfeed van de VST3-plugin**. Dat is
+   ook de standaard. Speel iets af in je DAW: de status springt op *Plugin actief*
+   en de niveaumeter beweegt.
+2. Kies een **server** en een **voicekanaal** en klik op **Start streamen**.
+
+Verander je in je DAW de samplerate, dan schakelt de app automatisch mee.
 
 Tips voor de beste kwaliteit:
 
@@ -88,12 +87,31 @@ Tips voor de beste kwaliteit:
   vertraging maar is stabieler. Het aantal haperingen staat onderaan in de app.
 - Laat je master niet clippen. Discord kan niet harder dan 0 dBFS.
 
-Je instellingen, inclusief het bot-token, worden lokaal opgeslagen in de
-configuratiemap van de app (`settings.json`):
+### Zonder plugin
+
+De app kan ook een gewone audio-ingang opnemen, bijvoorbeeld een virtuele kabel
+(VB-Cable, BlackHole) of de loopback-kanalen van je audio-interface. Op Windows kun je
+ook een uitgang opnemen onder *Systeemaudio (wat je hoort)*.
+
+### Waar staat wat?
+
+De plugin en de app delen een bestand van ongeveer 1 MB in de tijdelijke map van je
+gebruiker: `daw-to-discord-feed-v1.bin`. Wil je een andere plek, zet dan voor zowel de
+DAW als de app de omgevingsvariabele `DAW_TO_DISCORD_FEED` op hetzelfde pad.
+
+De instellingen van de app, inclusief het bot-token, staan onversleuteld in
+`settings.json`:
 
 - Windows: `%APPDATA%\com.dawtodiscord.app\`
 - macOS: `~/Library/Application Support/com.dawtodiscord.app/`
 - Linux: `~/.config/com.dawtodiscord.app/`
+
+## Downloaden via GitHub
+
+Open het tabblad **Actions**, kies **Build** en klik op **Run workflow**. Na afloop staan
+de plugin (`.vst3`) en de app-installer voor Windows, macOS en Linux onder *Artifacts*.
+De builds zijn niet ondertekend, dus Windows SmartScreen en macOS Gatekeeper geven de
+eerste keer een waarschuwing.
 
 ## Zelf bouwen
 
@@ -106,6 +124,14 @@ Benodigd:
   Op Windows: de *Microsoft C++ Build Tools* en WebView2 (zit al in Windows 11).
   Op Linux heb je daarnaast `libasound2-dev` nodig.
 
+De plugin bouwen (komt in `target/bundled/DAW to Discord.vst3`):
+
+```bash
+cargo xtask bundle daw_to_discord_plugin --release
+```
+
+De app starten in ontwikkelmodus:
+
 ```bash
 npm install
 ```
@@ -114,30 +140,41 @@ npm install
 npm run dev
 ```
 
+Een installer voor de app maken (komt in `target/release/bundle/`):
+
 ```bash
 npm run build
 ```
 
-`npm run dev` start de app in ontwikkelmodus. `npm run build` maakt een installer in
-`src-tauri/target/release/bundle/`.
-
-Je kunt de installers ook door GitHub laten bouwen: open het tabblad **Actions**, kies
-**Build** en klik op **Run workflow**. Je vindt de bestanden voor Windows, macOS en
-Linux daarna onder *Artifacts*. De builds zijn niet ondertekend, dus Windows SmartScreen
-en macOS Gatekeeper geven de eerste keer een waarschuwing.
-
 Tests:
 
 ```bash
-cd src-tauri && cargo test
+cargo test --workspace
 ```
+
+Wat er getest is:
+
+- de plugin slaagt voor alle 537 tests van Steinbergs officiële VST3-validator;
+- in een VST3-testhost: latency 0, uitvoer bit-voor-bit gelijk aan de invoer, en de
+  feed bevat exact dezelfde samples;
+- `process()` alloceert nooit geheugen. Controleer dat zelf door een debug-build met
+  `--features assert_process_allocs` te bundelen: nih-plug breekt dan af bij elke
+  allocatie in de audiothread.
 
 ## Projectindeling
 
 ```
-src/                 frontend (HTML/CSS/JS, geen bundler nodig)
+plugin/              de VST3-plugin (nih-plug)
+crates/daw-feed/     lock-vrije ringbuffer in gedeeld geheugen (plugin ↔ app)
 src-tauri/src/
-  audio.rs           apparaten, opname, jitterbuffer en live-bron voor songbird
-  discord.rs         bot, servers/kanalen, voice-verbinding
+  audio.rs           bronnen (plugin-feed, ingangen, loopback) en jitterbuffer
+  discord.rs         bot, servers/kanalen, voice-verbinding (met DAVE-encryptie)
   lib.rs             Tauri-commando's, instellingen, niveaumeter
+src/                 frontend van de app (HTML/CSS/JS, geen bundler nodig)
+xtask/               bundelt de plugin (`cargo xtask bundle`)
 ```
+
+## Licentie
+
+De VST3-bindings die nih-plug gebruikt (`vst3-sys`) vallen onder GPLv3. Daarom heeft de
+plugin ook een GPLv3-licentie.

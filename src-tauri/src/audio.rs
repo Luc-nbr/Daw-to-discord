@@ -14,6 +14,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use daw_feed::Feed;
 use parking_lot::Mutex;
 use serde::Serialize;
 use symphonia::core::io::MediaSource;
@@ -28,7 +29,14 @@ pub enum DeviceKind {
     Input,
     /// Een uitgang die we via loopback opnemen (alleen Windows/WASAPI).
     Loopback,
+    /// De masterfeed van de DAW to Discord-VST3-plugin.
+    Plugin,
 }
+
+/// Apparaat-ID van de plugin-feed.
+pub const PLUGIN_ID: &str = "plugin:master";
+/// Zo lang mag de plugin stil zijn voordat we hem als "niet actief" tonen.
+const PLUGIN_TIMEOUT_MS: u64 = 500;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioDevice {
@@ -46,6 +54,7 @@ fn make_id(kind: DeviceKind, device: &cpal::Device) -> Option<String> {
     Some(match kind {
         DeviceKind::Input => format!("in:{id}"),
         DeviceKind::Loopback => format!("loop:{id}"),
+        DeviceKind::Plugin => return None,
     })
 }
 
@@ -58,7 +67,17 @@ fn device_name(device: &cpal::Device) -> String {
 
 pub fn list_devices() -> Result<Vec<AudioDevice>> {
     let host = cpal::default_host();
-    let mut out = Vec::new();
+    let mut out = vec![AudioDevice {
+        id: PLUGIN_ID.into(),
+        name: "Masterfeed van de VST3-plugin".into(),
+        kind: DeviceKind::Plugin,
+        channels: 2,
+        sample_rate: Feed::open_default()
+            .ok()
+            .and_then(|f| f.sample_rate())
+            .unwrap_or(48_000),
+        is_default: false,
+    }];
 
     let default_in = host
         .default_input_device()
@@ -321,11 +340,85 @@ impl MediaSource for LiveSource {
 // Opname
 // --------------------------------------------------------------------------
 
+enum Backend {
+    Device(#[allow(dead_code)] cpal::Stream),
+    Plugin(PluginReader),
+}
+
 pub struct Capture {
-    _stream: cpal::Stream,
+    _backend: Backend,
     pub shared: Arc<Shared>,
     pub device_name: String,
     pub device_channels: u16,
+}
+
+/// Toestand van de plugin-feed, voor de UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SourceStatus {
+    /// De plugin stuurt audio.
+    PluginActive,
+    /// Nog geen (recente) audio van de plugin.
+    PluginWaiting,
+}
+
+/// Leest de gedeelde ringbuffer van de plugin in een eigen thread en zet de
+/// audio in de jitterbuffer.
+struct PluginReader {
+    feed: Arc<Feed>,
+    stop: Arc<AtomicBool>,
+    /// Gezet als de DAW een andere samplerate gebruikt dan waarmee we startten.
+    rate_changed: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PluginReader {
+    fn start(feed: Arc<Feed>, shared: Arc<Shared>) -> Result<PluginReader> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let rate_changed = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let (feed, stop, rate_changed) = (feed.clone(), stop.clone(), rate_changed.clone());
+            std::thread::Builder::new()
+                .name("plugin-feed".into())
+                .spawn(move || {
+                    let mut reader = feed.reader();
+                    let mut buf = Vec::with_capacity(16_384);
+                    while !stop.load(Ordering::Relaxed) {
+                        buf.clear();
+                        let stats = reader.read(&feed, &mut buf);
+                        if stats.lost_frames > 0 {
+                            shared.overruns.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if !buf.is_empty() {
+                            shared.push(&buf);
+                        }
+                        if feed
+                            .sample_rate()
+                            .is_some_and(|r| r != shared.sample_rate())
+                        {
+                            rate_changed.store(true, Ordering::Relaxed);
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                })
+                .context("kan de leesthread niet starten")?
+        };
+        Ok(PluginReader {
+            feed,
+            stop,
+            rate_changed,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for PluginReader {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 
 pub type ErrorCallback = Box<dyn FnMut(String) + Send + 'static>;
@@ -339,11 +432,15 @@ impl Capture {
         buffer_ms: u32,
         on_error: ErrorCallback,
     ) -> Result<Capture> {
+        if device_id == PLUGIN_ID {
+            return Self::start_plugin(buffer_ms);
+        }
         let (device, kind) = find_device(device_id)?;
         let name = device_name(&device);
         let supported = match kind {
             DeviceKind::Input => device.default_input_config(),
             DeviceKind::Loopback => device.default_output_config(),
+            DeviceKind::Plugin => unreachable!("de plugin is hierboven al afgehandeld"),
         }
         .with_context(|| format!("kan instellingen van {name} niet lezen"))?;
 
@@ -386,11 +483,50 @@ impl Capture {
         );
 
         Ok(Capture {
-            _stream: stream,
+            _backend: Backend::Device(stream),
             shared,
             device_name: name,
             device_channels: channels,
         })
+    }
+
+    fn start_plugin(buffer_ms: u32) -> Result<Capture> {
+        let path = daw_feed::default_path();
+        let feed = Arc::new(
+            Feed::open(&path)
+                .with_context(|| format!("kan de plugin-feed ({}) niet openen", path.display()))?,
+        );
+        let rate = feed.sample_rate().unwrap_or(48_000);
+        let shared = Arc::new(Shared::new(rate, buffer_ms));
+        let reader = PluginReader::start(feed, shared.clone())?;
+        tracing::info!("plugin-feed geopend: {} ({rate} Hz)", path.display());
+        Ok(Capture {
+            _backend: Backend::Plugin(reader),
+            shared,
+            device_name: "DAW-plugin (masterbus)".into(),
+            device_channels: 2,
+        })
+    }
+
+    /// Alleen voor de plugin: stuurt hij op dit moment audio?
+    pub fn source_status(&self) -> Option<SourceStatus> {
+        let Backend::Plugin(reader) = &self._backend else {
+            return None;
+        };
+        let active = reader
+            .feed
+            .ms_since_write(daw_feed::now_ms())
+            .is_some_and(|ms| ms < PLUGIN_TIMEOUT_MS);
+        Some(if active {
+            SourceStatus::PluginActive
+        } else {
+            SourceStatus::PluginWaiting
+        })
+    }
+
+    /// De DAW draait inmiddels op een andere samplerate; opnieuw starten.
+    pub fn needs_restart(&self) -> bool {
+        matches!(&self._backend, Backend::Plugin(r) if r.rate_changed.load(Ordering::Relaxed))
     }
 }
 
@@ -567,6 +703,55 @@ mod tests {
         // Daarna: stilte in plaats van einde-van-de-stroom.
         let packet = parsed.format.next_packet().expect("mag niet eindigen");
         assert!(packet.buf().iter().all(|&b| b == 0));
+    }
+
+    /// Plugin -> gedeeld geheugen -> app -> songbird-bron, zoals in het echt.
+    #[test]
+    fn plugin_feed_komt_in_de_app_aan() {
+        let path =
+            std::env::temp_dir().join(format!("daw-feed-app-test-{}.bin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::env::set_var("DAW_TO_DISCORD_FEED", &path);
+
+        // "Plugin": eerst een blokje zodat de samplerate bekend is.
+        let plugin = Feed::open(&path).unwrap();
+        assert!(plugin.claim(42, daw_feed::now_ms()));
+        plugin.write(&[0.0; 64], &[0.0; 64], 44_100, daw_feed::now_ms());
+
+        let cap = Capture::start(PLUGIN_ID, 1, 20, Box::new(|e| panic!("{e}"))).unwrap();
+        assert_eq!(cap.shared.sample_rate(), 44_100);
+        assert_eq!(cap.source_status(), Some(SourceStatus::PluginActive));
+        let mut src = LiveSource::new(cap.shared.clone());
+
+        // 200 ms aan DAW-blokken van 10 ms.
+        for _ in 0..20 {
+            plugin.write(&[0.5; 441], &[-0.25; 441], 44_100, daw_feed::now_ms());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let floats = read_floats(&mut src, 882 * 4 * 4);
+        let pairs: Vec<(f32, f32)> = floats.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+        assert!(
+            pairs.iter().all(|&p| p == (0.5, -0.25)),
+            "verkeerde samples: {:?}",
+            &pairs[..4]
+        );
+        assert!(!cap.needs_restart());
+
+        // DAW schakelt naar 48 kHz: de app moet de bron opnieuw openen.
+        plugin.write(&[0.0; 64], &[0.0; 64], 48_000, daw_feed::now_ms());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert!(cap.needs_restart());
+
+        // Plugin weg: status wordt "wachten".
+        plugin.release(42);
+        std::thread::sleep(std::time::Duration::from_millis(PLUGIN_TIMEOUT_MS + 100));
+        assert_eq!(cap.source_status(), Some(SourceStatus::PluginWaiting));
+
+        drop(src);
+        drop(cap);
+        std::env::remove_var("DAW_TO_DISCORD_FEED");
+        let _ = std::fs::remove_file(path);
     }
 
     /// Echte opname van het standaardapparaat: `cargo test -- --ignored --nocapture`

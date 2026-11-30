@@ -1,0 +1,3 @@
+# Naam van de plugin-bundle voor `cargo xtask bundle`.
+[daw_to_discord_plugin]
+name = "DAW to Discord"

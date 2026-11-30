@@ -1,0 +1,19 @@
+[package]
+name = "daw_to_discord_plugin"
+version = "0.1.0"
+edition = "2021"
+description = "VST3-plugin die de masterfeed zonder latency doorstuurt naar DAW to Discord"
+# De VST3-bindings van nih-plug (vst3-sys) zijn GPLv3, dus de plugin ook.
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+daw-feed = { workspace = true }
+nih_plug = { workspace = true, features = ["vst3"] }
+
+[features]
+# Laat nih-plug in debug-builds afbreken bij een allocatie in process().
+assert_process_allocs = ["nih_plug/assert_process_allocs"]

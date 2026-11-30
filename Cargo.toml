@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/daw-feed", "plugin", "src-tauri", "xtask"]
+
+[workspace.dependencies]
+daw-feed = { path = "crates/daw-feed" }
+# Vastgezet op een commit, zodat builds reproduceerbaar zijn.
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", default-features = false }
+nih_plug_xtask = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,5 +1,0 @@
-# Bouw libopus mee en link hem statisch, zodat de app geen losse
-# Opus-installatie nodig heeft (vereist wel CMake tijdens het bouwen).
-[env]
-LIBOPUS_BUNDLED = "1"
-LIBOPUS_STATIC = "1"

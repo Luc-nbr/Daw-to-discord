@@ -15,6 +15,8 @@ const ui = {
   channels: $("channels"),
   channelField: $("channel-field"),
   refreshDevices: $("refresh-devices"),
+  deviceHint: $("device-hint"),
+  sourceStatus: $("source-status"),
   meterFill: $("meter-fill"),
   meterPeak: $("meter-peak"),
   guild: $("guild"),
@@ -139,6 +141,7 @@ document.querySelectorAll("[data-link]").forEach((a) =>
 // ---------------------------------------------------------------- audio
 
 function deviceLabel(d) {
+  if (d.kind === "plugin") return d.name;
   const extra = `${d.channels} ch, ${Math.round(d.sample_rate / 100) / 10} kHz`;
   return `${d.name}${d.is_default ? " (standaard)" : ""} — ${extra}`;
 }
@@ -157,6 +160,7 @@ function renderDevices() {
   ui.device.replaceChildren(option("", "— kies een audiobron —", !selected));
 
   const groups = [
+    ["plugin", "DAW-plugin (aanbevolen)"],
     ["input", "Ingangen"],
     ["loopback", "Systeemaudio (wat je hoort)"],
   ];
@@ -189,6 +193,7 @@ async function selectDevice() {
   const deviceId = ui.device.value;
   if (!deviceId) return;
   const firstChannel = ui.channelField.hidden ? 1 : Number(ui.channels.value || 1);
+  renderSourceStatus(null);
   try {
     state.capture = await call("select_device", { deviceId, firstChannel });
     state.settings.device_id = deviceId;
@@ -215,9 +220,20 @@ function dbPercent(peak) {
   return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
 }
 
+function renderSourceStatus(source) {
+  ui.sourceStatus.hidden = !source;
+  if (!source) return;
+  const active = source === "plugin-active";
+  ui.sourceStatus.className = `source-status ${active ? "ok" : "waiting"}`;
+  ui.sourceStatus.textContent = active
+    ? "Plugin actief: de masterfeed komt binnen."
+    : "Wacht op de plugin… Zet ‘DAW to Discord’ als laatste effect op je masterbus en speel iets af.";
+}
+
 let lastMeter = null;
 function onMeter(m) {
   lastMeter = m;
+  renderSourceStatus(m.source);
   const pct = dbPercent(m.peak);
   ui.meterFill.style.setProperty("--level", `${pct}%`);
   const now = performance.now();

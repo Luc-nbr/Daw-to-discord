@@ -270,6 +270,24 @@ a {
   transform: translateX(-100%);
 }
 
+.source-status {
+  margin: 0;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+.source-status.ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.source-status.waiting {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
 .controls {
   display: grid;
   gap: 10px;

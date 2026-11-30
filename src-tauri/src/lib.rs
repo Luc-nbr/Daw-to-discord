@@ -13,7 +13,7 @@ use songbird::tracks::TrackHandle;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-use audio::{AudioDevice, Capture, LiveSource};
+use audio::{AudioDevice, Capture, LiveSource, SourceStatus};
 use discord::{Bot, BotEvent, BotInfo, GuildInfo};
 
 // --------------------------------------------------------------------------
@@ -37,7 +37,8 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             token: String::new(),
-            device_id: None,
+            // Standaard: de masterfeed van de VST3-plugin.
+            device_id: Some(audio::PLUGIN_ID.into()),
             first_channel: 1,
             bitrate_kbps: 128,
             buffer_ms: 60,
@@ -121,6 +122,8 @@ struct Meter {
     underruns: u64,
     overruns: u64,
     streaming: bool,
+    /// Alleen bij de plugin-bron: stuurt de plugin audio?
+    source: Option<SourceStatus>,
 }
 
 #[derive(Serialize, Clone)]
@@ -188,6 +191,15 @@ async fn select_device(
     device_id: String,
     first_channel: u16,
 ) -> CmdResult<CaptureInfo> {
+    open_source(&app, &state, device_id, first_channel).await
+}
+
+async fn open_source(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    device_id: String,
+    first_channel: u16,
+) -> CmdResult<CaptureInfo> {
     let buffer_ms = state.settings.lock().buffer_ms;
     let error_app = app.clone();
     let on_error = Box::new(move |msg: String| {
@@ -208,7 +220,7 @@ async fn select_device(
     }
     state.save();
 
-    restart_track(&state).await?;
+    restart_track(state).await?;
     Ok(info)
 }
 
@@ -417,7 +429,7 @@ async fn set_buffer(app: AppHandle, state: State<'_, AppState>, buffer_ms: u32) 
     };
     let capturing = state.capture.lock().is_some();
     if let (Some(device), true) = (device, capturing) {
-        select_device(app, state, device, first).await?;
+        open_source(&app, &state, device, first).await?;
     }
     Ok(())
 }
@@ -441,12 +453,33 @@ fn meter_loop(app: AppHandle) {
         loop {
             tick.tick().await;
             let state = app.state::<AppState>();
+
+            // De DAW draait op een andere samplerate: bron opnieuw openen.
+            let restart = state
+                .capture
+                .lock()
+                .as_ref()
+                .is_some_and(|c| c.needs_restart());
+            if restart {
+                let (device, first) = {
+                    let s = state.settings.lock();
+                    (s.device_id.clone(), s.first_channel)
+                };
+                if let Some(device) = device {
+                    tracing::info!("samplerate van de DAW gewijzigd, bron wordt opnieuw geopend");
+                    if let Err(e) = open_source(&app, &state, device, first).await {
+                        emit(&app, "audio-error", Some(e));
+                    }
+                }
+            }
+
             let meter = state.capture.lock().as_ref().map(|c| Meter {
                 peak: c.shared.take_peak(),
                 buffered_ms: c.shared.buffered_ms(),
                 underruns: c.shared.underruns.load(Ordering::Relaxed),
                 overruns: c.shared.overruns.load(Ordering::Relaxed),
                 streaming: false,
+                source: c.source_status(),
             });
             if let Some(mut meter) = meter {
                 meter.streaming = state.call.lock().is_some();

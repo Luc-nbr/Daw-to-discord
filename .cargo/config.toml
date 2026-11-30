@@ -1,0 +1,9 @@
+[alias]
+# Bouwt de VST3-plugin: `cargo xtask bundle daw_to_discord_plugin --release`
+xtask = "run --package xtask --release --"
+
+# Bouw libopus (voor de app) mee en link hem statisch, zodat de app geen losse
+# Opus-installatie nodig heeft (vereist wel CMake tijdens het bouwen).
+[env]
+LIBOPUS_BUNDLED = "1"
+LIBOPUS_STATIC = "1"

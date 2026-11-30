@@ -1,0 +1,10 @@
+[package]
+name = "daw-feed"
+version = "0.1.0"
+edition = "2021"
+description = "Lock-vrije ringbuffer in gedeeld geheugen tussen de VST3-plugin en de app"
+license = "MIT"
+publish = false
+
+[dependencies]
+memmap2 = "0.9"
