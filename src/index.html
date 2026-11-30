@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DAW to Discord</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="main.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <h1>DAW to Discord</h1>
+        <span id="live-badge" class="badge" hidden>LIVE</span>
+      </header>
+
+      <!-- 1. Bot -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="step">1</span> Discord-bot</h2>
+          <span id="bot-status" class="pill">Niet verbonden</span>
+        </div>
+        <form id="bot-form" class="row">
+          <input id="token" type="password" placeholder="Bot-token" autocomplete="off" spellcheck="false" />
+          <button id="bot-btn" type="submit" class="primary">Verbinden</button>
+        </form>
+        <p class="hint" id="bot-hint">
+          Maak een bot in het
+          <a href="#" data-link="https://discord.com/developers/applications">Discord Developer Portal</a>
+          en plak hier het token. Zie de README voor de stappen.
+        </p>
+        <p class="hint" id="invite-row" hidden>
+          Bot nog niet in je server?
+          <a href="#" id="invite-link">Nodig hem uit</a>
+        </p>
+      </section>
+
+      <!-- 2. Audio -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="step">2</span> Audiobron</h2>
+          <button id="refresh-devices" class="ghost" title="Apparaten opnieuw zoeken">↻</button>
+        </div>
+        <label class="field">
+          <span>Apparaat</span>
+          <select id="device"></select>
+        </label>
+        <label class="field" id="channel-field" hidden>
+          <span>Kanalen</span>
+          <select id="channels"></select>
+        </label>
+        <div class="meter" aria-label="Ingangsniveau">
+          <div class="meter-fill" id="meter-fill"></div>
+          <div class="meter-peak" id="meter-peak"></div>
+        </div>
+        <div class="meter-scale" aria-hidden="true">
+          <span style="left: 0%">-60</span><span style="left: 33.3%">-40</span><span style="left: 66.7%">-20</span><span style="left: 90%">-6</span><span style="left: 100%">0 dB</span>
+        </div>
+        <p class="hint" id="device-hint">
+          Stuur je DAW naar een virtuele kabel (VB-Cable, BlackHole) en kies die hier.
+          Op Windows kun je ook een uitgang onder <em>Systeemaudio</em> kiezen.
+        </p>
+      </section>
+
+      <!-- 3. Voicekanaal -->
+      <section class="card">
+        <div class="card-head">
+          <h2><span class="step">3</span> Voicekanaal</h2>
+        </div>
+        <label class="field">
+          <span>Server</span>
+          <select id="guild" disabled></select>
+        </label>
+        <label class="field">
+          <span>Kanaal</span>
+          <select id="channel" disabled></select>
+        </label>
+        <button id="join-btn" class="primary wide" disabled>Start streamen</button>
+
+        <div class="controls">
+          <label class="field">
+            <span>Volume <output id="volume-out">100%</output></span>
+            <input id="volume" type="range" min="0" max="200" step="1" value="100" />
+          </label>
+          <div class="split">
+            <label class="field">
+              <span>Bitrate</span>
+              <select id="bitrate">
+                <option value="64">64 kbps</option>
+                <option value="96">96 kbps</option>
+                <option value="128">128 kbps</option>
+                <option value="256">256 kbps</option>
+                <option value="384">384 kbps</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Buffer</span>
+              <select id="buffer">
+                <option value="40">40 ms (snel)</option>
+                <option value="60">60 ms</option>
+                <option value="100">100 ms</option>
+                <option value="200">200 ms (stabiel)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <p class="stats" id="stats"></p>
+      </section>
+
+      <p id="toast" class="toast" role="status" hidden></p>
+    </main>
+  </body>
+</html>

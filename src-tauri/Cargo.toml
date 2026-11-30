@@ -1,0 +1,36 @@
+[package]
+name = "daw-to-discord"
+version = "0.1.0"
+description = "Stream je DAW-audio live naar een Discord-voicekanaal"
+edition = "2021"
+rust-version = "1.83"
+
+[lib]
+name = "daw_to_discord_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt-multi-thread"] }
+cpal = "0.18"
+serenity = { version = "0.12", default-features = false, features = ["builder", "cache", "client", "gateway", "model", "rustls_backend", "voice"] }
+songbird = { version = "0.6", features = ["builtin-queue"] }
+symphonia = { version = "0.5", features = ["pcm"] }
+parking_lot = "0.12"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

@@ -1,0 +1,298 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f4f7;
+  --card: #ffffff;
+  --text: #1d1e22;
+  --muted: #676a73;
+  --border: #dcdde2;
+  --accent: #5865f2;
+  --accent-text: #ffffff;
+  --ok: #23a55a;
+  --warn: #f0b232;
+  --danger: #da373c;
+  --field: #f7f7f9;
+  --meter-bg: #e6e7eb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #18191c;
+    --card: #222327;
+    --text: #e8e9ec;
+    --muted: #9a9ca5;
+    --border: #34363c;
+    --field: #1b1c1f;
+    --meter-bg: #2c2e33;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+}
+
+h1 {
+  font-size: 18px;
+  margin: 0;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.step {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.field > span {
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input[type="password"],
+input[type="text"],
+select {
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  width: 100%;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+button {
+  border: 1px solid var(--border);
+  background: var(--field);
+  border-radius: 6px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.primary.stop {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+button.ghost {
+  border: none;
+  background: none;
+  font-size: 16px;
+  padding: 2px 6px;
+  color: var(--muted);
+}
+
+button.wide {
+  width: 100%;
+  padding: 10px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+a {
+  color: var(--accent);
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pill {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.pill.ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.pill.busy {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--danger);
+  color: #fff;
+}
+
+.meter {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--meter-bg);
+  overflow: hidden;
+}
+
+.meter-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--ok) 0%, var(--ok) 80%, var(--warn) 90%, var(--danger) 100%);
+  clip-path: inset(0 calc(100% - var(--level, 0%)) 0 0);
+  transition: clip-path 60ms linear;
+}
+
+.meter-peak {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  left: 0;
+  background: var(--text);
+  opacity: 0.6;
+}
+
+.meter-scale {
+  position: relative;
+  height: 14px;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: -6px;
+}
+
+.meter-scale span {
+  white-space: nowrap;
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.meter-scale span:first-child {
+  transform: none;
+}
+
+.meter-scale span:last-child {
+  transform: translateX(-100%);
+}
+
+.controls {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.stats {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-height: 1.45em;
+}
+
+.toast {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 13px;
+}
+
+.toast.info {
+  background: var(--accent);
+}
